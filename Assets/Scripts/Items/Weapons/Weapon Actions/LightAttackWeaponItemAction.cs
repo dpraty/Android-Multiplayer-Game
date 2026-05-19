@@ -22,6 +22,14 @@ public class LightAttackWeaponItemAction : WeaponItemAction
 
     private void PerformLightAtack(PlayerManager playerPerformingAction, WeaponItem weaponPerformingAction)
     {
-        playerPerformingAction.playerAnimatorManager.PlayTargetAttackActionAnimation(AttackType.LightAttack01,light_Attack_01, true);
+        playerPerformingAction.playerAnimatorManager.PlayTargetAttackActionAnimation(
+            AttackType.LightAttack01,
+            light_Attack_01,
+            isPerformingAction: true,
+            applyRootMotion: true,
+            canRotate: true,
+            canMove: true,
+            movementSpeedMultiplier: 0.3f,
+            lookSensitivityMultiplier: 0.5f);
     }
 }

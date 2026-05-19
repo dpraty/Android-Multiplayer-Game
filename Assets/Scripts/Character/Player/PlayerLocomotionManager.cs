@@ -15,9 +15,7 @@ public class PlayerLocomotionManager : CharacterLocomotionManager
 
     [Header("Movement Settings")]
     private Vector3 moveDirection;
-    private Vector3 rotationDirection;
     [SerializeField] float moveSpeed = 4.4f;
-    [SerializeField] float rotationSpeed = 1000f;
 
     [Header("Dodge")]
     private Vector3 rollDirection;
@@ -50,34 +48,38 @@ public class PlayerLocomotionManager : CharacterLocomotionManager
             horizontalMovement = player.characterNetworkManager.animatorHorizontalValue.Value;
             moveAmount = player.characterNetworkManager.animatorMoveAmountValue.Value;
 
-            // the update animator params for the client happens here??
-            if (player.playerNetworkManager.isLockedOn.Value)
-            {
-                Vector3 targetDirection = player.playerCombatManager.currentTarget.transform.position - player.transform.position;
+            Vector3 bodyForward = player.transform.forward;
+            bodyForward.y = 0f;
+            if (bodyForward.sqrMagnitude < 0.0001f)
+                bodyForward = Vector3.forward;
+            bodyForward.Normalize();
 
-                Vector2 direction = new Vector2(targetDirection.x, targetDirection.z);
-                direction.Normalize();
-                Vector2 movement = new Vector2(horizontalMovement, verticalMovement);
+            Vector2 direction = new Vector2(bodyForward.x, bodyForward.z);
+
+            Vector2 movement = new Vector2(horizontalMovement, verticalMovement);
+            if (movement.sqrMagnitude > 1f)
                 movement.Normalize();
+            else if (movement.sqrMagnitude > 0.0001f)
+                movement = movement.normalized;
 
-                float verticalValue = Vector3.Dot(movement, direction);
-                float crossZ = movement.x * direction.y - movement.y * targetDirection.x;
-                float horizontalMag = Mathf.Sqrt(Mathf.Abs(movement.sqrMagnitude - Mathf.Pow(verticalValue, 2)));
-                float horizontalValue = Mathf.Sign(crossZ) * horizontalMag;
+            float verticalValue = Vector2.Dot(movement, direction);
+            float crossZ = movement.x * direction.y - movement.y * direction.x;
+            float horizontalMag = Mathf.Sqrt(Mathf.Max(0f, movement.sqrMagnitude - verticalValue * verticalValue));
+            float horizontalValue = Mathf.Sign(crossZ) * horizontalMag;
 
-                player.playerAnimatorManager.UpdateAnimatorMovementParameters(horizontalValue, verticalValue);
-            }
-            else
+            if (moveAmount <= 0f)
             {
-                player.playerAnimatorManager.UpdateAnimatorMovementParameters(0, moveAmount);
+                horizontalValue = 0f;
+                verticalValue = 0f;
             }
+
+            player.playerAnimatorManager.UpdateAnimatorMovementParameters(horizontalValue, verticalValue);
         }
     }
 
     public void HandleAllMovement()
     {
         HandleGroundedMovement();
-        HandleRotation();
     }
 
     // read movement inputs from player input manager
@@ -88,48 +90,32 @@ public class PlayerLocomotionManager : CharacterLocomotionManager
         moveAmount = PlayerInputManager.instance.moveAmount;
     }
 
-    // handle movement and roation
     public void HandleGroundedMovement()
     {
-        // read move input and calucalte move direction
         GetMovementInputs();
-        
-        moveDirection = verticalMovement*Vector3.forward + horizontalMovement*Vector3.right;
+
+        if (PlayerCamera.instance == null)
+        {
+            moveDirection = verticalMovement * Vector3.forward + horizontalMovement * Vector3.right;
+        }
+        else
+        {
+            Vector3 forward = PlayerCamera.instance.GetPlanarCameraForward();
+            Vector3 right = PlayerCamera.instance.GetPlanarCameraRight();
+            moveDirection = forward * verticalMovement + right * horizontalMovement;
+        }
+
         moveDirection.y = 0;
-        moveDirection.Normalize();
-        
+        if (moveDirection.sqrMagnitude > 0.0001f)
+            moveDirection.Normalize();
+        else
+            moveDirection = Vector3.zero;
+
         if (!player.canMove)
             return;
 
-            player.characterController.Move(moveSpeed * Time.deltaTime * moveDirection);    
-    }
-
-    private void HandleRotation()
-    {
-        if (!player.canRotate)
-            return;
-
-        if (player.playerNetworkManager.isLockedOn.Value)
-        {
-            rotationDirection = player.playerCombatManager.currentTarget.transform.position - player.transform.position;
-            rotationDirection.Normalize();
-            rotationDirection.y = 0;
-
-            player.transform.LookAt(player.transform.position + rotationSpeed * Time.deltaTime * rotationDirection, Vector3.up);
-
-        }
-        // unlocked rotation logic - this will be different when we lock on to an enemy
-        else
-        {
-            rotationDirection = moveDirection;
-
-            if (rotationDirection == Vector3.zero)
-            {
-                rotationDirection = player.transform.forward;
-            }
-
-            player.transform.LookAt(player.transform.position + rotationSpeed * Time.deltaTime * rotationDirection, Vector3.up);
-        }
+        float speed = moveSpeed * Mathf.Clamp(player.movementSpeedMultiplier, 0f, 2f);
+        player.characterController.Move(speed * Time.deltaTime * moveDirection);
     }
 
     public void AttemptToPerformDodge()
@@ -140,19 +126,27 @@ public class PlayerLocomotionManager : CharacterLocomotionManager
         if (player.playerNetworkManager.currentStamina.Value <= 0)
             return;
 
-        // if the player is moving, perform a roll in the direction of movement
         if (moveAmount > 0)
         {
-            rollDirection = verticalMovement * Vector3.forward + horizontalMovement * Vector3.right;
-            rollDirection.Normalize();
+            if (PlayerCamera.instance == null)
+            {
+                rollDirection = verticalMovement * Vector3.forward + horizontalMovement * Vector3.right;
+            }
+            else
+            {
+                Vector3 forward = PlayerCamera.instance.GetPlanarCameraForward();
+                Vector3 right = PlayerCamera.instance.GetPlanarCameraRight();
+                rollDirection = forward * verticalMovement + right * horizontalMovement;
+            }
+
             rollDirection.y = 0;
+            rollDirection.Normalize();
 
             Quaternion playerRotation = Quaternion.LookRotation(rollDirection);
             player.transform.rotation = playerRotation;
 
             player.playerAnimatorManager.PlayTargetActionAnimation("Roll_Forward", true, true);
         }
-        // else we back step
         else
         {
             player.playerAnimatorManager.PlayTargetActionAnimation("Backstep", true, true);

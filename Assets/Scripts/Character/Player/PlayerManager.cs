@@ -1,6 +1,5 @@
 using System.Collections;
 using System.Collections.Generic;
-using System.Threading;
 using UnityEngine;
 
 public class PlayerManager : CharacterManager
@@ -18,6 +17,7 @@ public class PlayerManager : CharacterManager
     [HideInInspector] public PlayerInventoryManager playerInventoryManager;
     [HideInInspector] public PlayerEquipmentManager playerEquipmentManager;
     [HideInInspector] public PlayerCombatManager playerCombatManager;
+    [HideInInspector] public PlayerFirstPersonLook playerFirstPersonLook;
 
     protected override void Awake()
     {
@@ -30,18 +30,15 @@ public class PlayerManager : CharacterManager
         playerInventoryManager = GetComponent<PlayerInventoryManager>();
         playerEquipmentManager = GetComponent<PlayerEquipmentManager>();
         playerCombatManager = GetComponent<PlayerCombatManager>();
+
+        playerFirstPersonLook = GetComponent<PlayerFirstPersonLook>();
+        if (playerFirstPersonLook == null)
+            playerFirstPersonLook = gameObject.AddComponent<PlayerFirstPersonLook>();
     }
 
     protected override void Start()
     {
         base.Start();
-
-        // set Cinemachine LookAt and Follow targets to player transform at Start
-        if (IsOwner)
-        {
-            PlayerCamera.instance.vCam.LookAt = transform;
-            PlayerCamera.instance.vCam.Follow = transform;
-        }
     }
 
     protected override void Update()
@@ -88,15 +85,19 @@ public class PlayerManager : CharacterManager
             PlayerUIManager.instance.playerUIHudManager.SetMaxStaminaValue(playerNetworkManager.maxStamina.Value);
             PlayerUIManager.instance.playerUIHudManager.SetMaxHealthValue(playerNetworkManager.maxHealth.Value);
 
+            if (PlayerCamera.instance != null && playerFirstPersonLook != null)
+                PlayerCamera.instance.InitializeForPlayer(playerFirstPersonLook);
         }
 
         playerNetworkManager.currentHealth.OnValueChanged += playerNetworkManager.CheckHP;
 
-        playerNetworkManager.isLockedOn.OnValueChanged += playerNetworkManager.OnIsLockedOnChange;
-        playerNetworkManager.currentTargetNetworkObjectID.OnValueChanged += playerNetworkManager.OnLockOnTargetIDChange;
-
         playerNetworkManager.currentMeleeWeaponID.OnValueChanged += playerNetworkManager.OnCurrentMeleeWeaponIDChange;
         playerNetworkManager.currentRangedWeaponID.OnValueChanged += playerNetworkManager.OnCurrentRangedWeaponIDChange;
+    }
+
+    public override void OnNetworkDespawn()
+    {
+        base.OnNetworkDespawn();
     }
 
     public override IEnumerator ProcessDeathEvent()

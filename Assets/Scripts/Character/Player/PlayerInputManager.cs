@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.EnhancedTouch;
 using Touch = UnityEngine.InputSystem.EnhancedTouch.Touch;
 
@@ -20,24 +21,20 @@ public class PlayerInputManager : MonoBehaviour
     [SerializeField] bool lightAttackInput = false;
     [SerializeField] bool dodgeInput = false;
     [SerializeField] bool switchMeleeWeaponInput = false;
-    [SerializeField] bool lockOnInput = false;
+
+    [Header("Look")]
+    [SerializeField] float touchLookPixelsToDegrees = 0.12f;
 
     [Header("Touchscreen Controls")]
     public TouchJoystick movementJoystick;
     public TouchButton lightAttackButton;
     public TouchSquareButton dodgeButton;
     public TouchSquareButton switchMeleeWeaponButton;
-    public TouchSquareButton lockOnButton;
-
-    [Header("Lock On")]
-    [SerializeField] private float lockOnRadius = 20;
-    [SerializeField] private float minimumViewableAngle = -70;
-    [SerializeField] private float maximumViewableAngle = 70;
-    private List<CharacterManager> availableTargets = new List<CharacterManager>();
-    private CharacterManager nearestLockOnTarget;
 
     // Finger variable to track joystick input
     private Finger movementFinger;
+    private Finger lookFinger;
+    private Vector2 lastLookFingerScreenPos;
 
     private void Awake()
     {
@@ -110,17 +107,14 @@ public class PlayerInputManager : MonoBehaviour
 
     private void HandleAllInput()
     {
-        HandleLockOnInput();
         HandleMovementInput();
         HandleDodgeInput();
         HangleLightAttackInput();
         HandleSwitchMeleeWeaponInput();
     }
 
-    // handles movement Input
     private void HandleMovementInput()
     {
-        
         verticalInput = movementInput.y;
         horizontalInput = movementInput.x;
 
@@ -132,27 +126,76 @@ public class PlayerInputManager : MonoBehaviour
         if (player == null)
             return;
 
-        if (player.playerNetworkManager.isLockedOn.Value)
+        UpdateFpAnimatorMovementParameters();
+    }
+
+    private void UpdateFpAnimatorMovementParameters()
+    {
+        if (player == null)
+            return;
+
+        Vector3 referenceForward = player.transform.forward;
+        if (PlayerCamera.instance != null)
         {
-            Vector3 targetDirection = player.playerCombatManager.currentTarget.transform.position - player.transform.position;
-            
-            Vector2 direction = new Vector2(targetDirection.x, targetDirection.z);
-            direction.Normalize();
-
-            Vector2 movement = movementInput.normalized;
-
-            float verticalValue = Vector3.Dot(movement, direction);
-            float crossZ = movement.x * direction.y - movement.y * targetDirection.x;
-            float horizontalMag = Mathf.Sqrt(Mathf.Abs(movement.sqrMagnitude - Mathf.Pow(verticalValue, 2)));
-            float horizontalValue = Mathf.Sign(crossZ) * horizontalMag;
-
-            player.playerAnimatorManager.UpdateAnimatorMovementParameters(horizontalValue, verticalValue);
+            referenceForward = PlayerCamera.instance.GetPlanarCameraForward();
         }
-        else
+
+        referenceForward.y = 0f;
+        if (referenceForward.sqrMagnitude < 0.0001f)
+            referenceForward = Vector3.forward;
+        referenceForward.Normalize();
+
+        Vector2 direction = new Vector2(referenceForward.x, referenceForward.z);
+
+        Vector2 movement = new Vector2(horizontalInput, verticalInput);
+        if (movement.sqrMagnitude > 1f)
+            movement.Normalize();
+        else if (movement.sqrMagnitude > 0.0001f)
+            movement = movement.normalized;
+
+        float verticalValue = Vector2.Dot(movement, direction);
+        float crossZ = movement.x * direction.y - movement.y * direction.x;
+        float horizontalMag = Mathf.Sqrt(Mathf.Max(0f, movement.sqrMagnitude - verticalValue * verticalValue));
+        float horizontalValue = Mathf.Sign(crossZ) * horizontalMag;
+
+        if (moveAmount <= 0f)
         {
-            player.playerAnimatorManager.UpdateAnimatorMovementParameters(0, moveAmount);
+            horizontalValue = 0f;
+            verticalValue = 0f;
         }
-        
+
+        player.playerAnimatorManager.UpdateAnimatorMovementParameters(horizontalValue, verticalValue);
+    }
+
+    public Vector2 GetLookDelta()
+    {
+        Vector2 delta = Vector2.zero;
+
+        if (Mouse.current != null)
+            delta += Mouse.current.delta.ReadValue();
+
+        if (lookFinger != null)
+        {
+            Vector2 pos = lookFinger.screenPosition;
+            delta += (pos - lastLookFingerScreenPos) * touchLookPixelsToDegrees;
+            lastLookFingerScreenPos = pos;
+        }
+
+        return delta;
+    }
+
+    public float GetLookYawStick()
+    {
+        if (Gamepad.current != null)
+            return Gamepad.current.rightStick.x.ReadValue();
+        return 0f;
+    }
+
+    public float GetLookPitchStick()
+    {
+        if (Gamepad.current != null)
+            return Gamepad.current.rightStick.y.ReadValue();
+        return 0f;
     }
 
     private void HandleDodgeInput()
@@ -186,118 +229,16 @@ public class PlayerInputManager : MonoBehaviour
             
     }
 
-    private void HandleLockOnInput()
+    private bool IsInsideJoystick(Finger finger)
     {
-        if (player.playerNetworkManager.isLockedOn.Value)
-        {
-            if (player.playerCombatManager.currentTarget == null)
-                return;
-
-            if (player.playerCombatManager.currentTarget.isDead.Value)
-            {
-                player.playerNetworkManager.isLockedOn.Value = false;
-            }
-        }
-
-        if (lockOnInput && player.playerNetworkManager.isLockedOn.Value)
-        {
-            lockOnInput = false;
-
-            ClearLockOnTargets();
-            player.playerNetworkManager.isLockedOn.Value = false;
-            return;
-        }
-
-        if (lockOnInput && !player.playerNetworkManager.isLockedOn.Value)
-        {
-            lockOnInput = false;
-
-            HandleLocatingLockOnTargets();
-            
-            if (nearestLockOnTarget != null)
-            {
-                player.playerCombatManager.SetTarget(nearestLockOnTarget);
-                player.playerNetworkManager.isLockedOn.Value = true;
-            }
-
-            return;
-        }
-    }
-
-    private void HandleLocatingLockOnTargets()
-    {
-        float shortestDistance = Mathf.Infinity;
-        //float shortestDistanceOfLeftTarget = -Mathf.Infinity;
-        //float shortestDistanceOfRightTarget = Mathf.Infinity;
-
-        Collider[] colliders = Physics.OverlapSphere(player.transform.position, lockOnRadius, WorldUtilityManager.Instance.GetCharacterLayers());
-
-        for (int i = 0; i < colliders.Length; i++)
-        {
-            CharacterManager lockOnTarget = colliders[i].GetComponent<CharacterManager>();
-
-            if (lockOnTarget != null)
-            {
-                Vector3 lockOnTargetsDirection = lockOnTarget.transform.position - player.transform.position;
-                float distanceFromTarget = Vector3.Distance(player.transform.position, lockOnTarget.transform.position);
-                float targetAngle = Vector3.Angle(lockOnTargetsDirection, player.transform.forward);
-
-                if (lockOnTarget.isDead.Value)
-                    continue;
-
-                if (lockOnTarget.transform.root == player.transform.root)
-                    continue;
-
-                if (targetAngle >= minimumViewableAngle && targetAngle <= maximumViewableAngle)
-                {
-                    RaycastHit hit;
-
-                    if (Physics.Linecast(player.playerCombatManager.lockOnTransform.position, 
-                        lockOnTarget.characterCombatManager.lockOnTransform.position, 
-                        out hit, WorldUtilityManager.Instance.GetEnviroLayers()))
-                    {
-                        continue;
-                    }
-                    else
-                    {
-                        availableTargets.Add(lockOnTarget);
-                    }
-                }
-            }
-        }
-
-        for (int k = 0; k < availableTargets.Count; k++)
-        {
-            if (availableTargets[k] != null)
-            {
-                float distanceFromTarget = Vector3.Distance(player.transform.position, availableTargets[k].transform.position);
-                Vector3 lockOnTargetsDirection = availableTargets[k].transform.position - player.transform.position;
-
-                if (distanceFromTarget < shortestDistance)
-                {
-                    shortestDistance = distanceFromTarget;
-                    nearestLockOnTarget = availableTargets[k];
-                }
-            }
-            else
-            {
-                ClearLockOnTargets();
-                player.playerNetworkManager.isLockedOn.Value = false;
-            }
-        }
-    }
-
-    public void ClearLockOnTargets()
-    {
-        nearestLockOnTarget = null;
-        availableTargets.Clear();
+        return Vector2.Distance(finger.screenPosition, movementJoystick.joystickCenterScreenPosition) <= movementJoystick.joystickScreenRadius;
     }
 
     // Handle Touch Inputs
     private void HandleFingerDown(Finger touchedFinger)
     {
         // Calculate joystick input based on the position of the touched finger
-        if (movementFinger == null && Vector2.Distance(touchedFinger.screenPosition, movementJoystick.joystickCenterScreenPosition) <= movementJoystick.joystickScreenRadius)
+        if (movementFinger == null && IsInsideJoystick(touchedFinger))
         {
             // set up the movement finger when the joystick is touched
             movementFinger = touchedFinger;
@@ -305,6 +246,13 @@ public class PlayerInputManager : MonoBehaviour
             movementJoystick.knob.anchoredPosition = touchedFinger.screenPosition - movementJoystick.joystickCenterScreenPosition;
             movementInput = movementJoystick.knob.anchoredPosition/movementJoystick.joystickScreenRadius;
 
+            return;
+        }
+
+        if (lookFinger == null && movementFinger != touchedFinger && !IsInsideJoystick(touchedFinger))
+        {
+            lookFinger = touchedFinger;
+            lastLookFingerScreenPos = touchedFinger.screenPosition;
             return;
         }
 
@@ -338,17 +286,6 @@ public class PlayerInputManager : MonoBehaviour
 
             return;
         }
-
-        if (touchedFinger.screenPosition.x >= lockOnButton.cornerPoint_1.x && touchedFinger.screenPosition.x <= lockOnButton.cornerPoint_2.x && touchedFinger.screenPosition.y >= lockOnButton.cornerPoint_1.y && touchedFinger.screenPosition.y <= lockOnButton.cornerPoint_2.y)
-        {
-            if (!lockOnButton.buttonPressed)
-            {
-                lockOnInput = true;
-                lockOnButton.PressButton();
-            }
-
-            return;
-        }
     }
 
     private void HandleFingerMove(Finger movedFinger)
@@ -356,8 +293,6 @@ public class PlayerInputManager : MonoBehaviour
         // calculate the joystick input using the movement finger
         if (movedFinger == movementFinger)
         {
-
-            Touch currentTouch = movedFinger.currentTouch;
             Vector2 targetKnobPosition = movementFinger.screenPosition - movementJoystick.joystickCenterScreenPosition;
 
             if (targetKnobPosition.magnitude > movementJoystick.joystickScreenRadius)
@@ -382,6 +317,9 @@ public class PlayerInputManager : MonoBehaviour
             movementJoystick.knob.anchoredPosition = Vector2.zero;
             movementInput = movementJoystick.knob.anchoredPosition / movementJoystick.joystickScreenRadius;
         }
+
+        if (lostFinger == lookFinger)
+            lookFinger = null;
     }
 
 }

@@ -20,11 +20,10 @@ public class CharacterNetworkManager : NetworkBehaviour
     public NetworkVariable<float> animatorVerticalValue = new NetworkVariable<float>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
     public NetworkVariable<float> animatorMoveAmountValue = new NetworkVariable<float>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
 
-    [Header("Target")]
-    public NetworkVariable<ulong> currentTargetNetworkObjectID = new NetworkVariable<ulong>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+    [Header("First person aim")]
+    /// <summary>Normalized pitch in 0..1 (maps to local min/max pitch on each client).</summary>
+    public NetworkVariable<float> networkLookPitch = new NetworkVariable<float>(0.5f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
 
-    [Header("Flags")]
-    public NetworkVariable<bool> isLockedOn = new NetworkVariable<bool>(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
     
     [Header("Stats")]
     public NetworkVariable<float> currentStamina = new NetworkVariable<float>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
@@ -60,22 +59,6 @@ public class CharacterNetworkManager : NetworkBehaviour
         }
     }
 
-    public void OnLockOnTargetIDChange(ulong oldID, ulong newID)
-    {
-        if (!IsOwner)
-        {
-            character.characterCombatManager.currentTarget = NetworkManager.Singleton.SpawnManager.SpawnedObjects[newID].gameObject.GetComponent<CharacterManager>();
-        }
-    }
-
-    public void OnIsLockedOnChange(bool old, bool isLockedOn)
-    {
-        if (!isLockedOn)
-        {
-            character.characterCombatManager.currentTarget = null;
-        }
-    }
-
     // Action Animation Server RPC
     [ServerRpc]
     public void NotifyTheServerOfActionAnimationServerRpc(ulong clientID, string animationID, bool applyRootMotion)
@@ -103,27 +86,76 @@ public class CharacterNetworkManager : NetworkBehaviour
 
     // Attack Action Animation Server RPC
     [ServerRpc]
-    public void NotifyTheServerOfAttackActionAnimationServerRpc(ulong clientID, string animationID, bool applyRootMotion)
+    public void NotifyTheServerOfAttackActionAnimationServerRpc(
+        ulong clientID,
+        string animationID,
+        bool applyRootMotion,
+        int attackTypeInt,
+        bool canRotate,
+        bool canMove,
+        bool isPerformingAction,
+        float movementSpeedMultiplier,
+        float lookSensitivityMultiplier)
     {
         if (IsServer)
         {
-            PlayAttackActionAnimationForAllClientsClientRpc(clientID, animationID, applyRootMotion);
+            PlayAttackActionAnimationForAllClientsClientRpc(
+                clientID,
+                animationID,
+                applyRootMotion,
+                attackTypeInt,
+                canRotate,
+                canMove,
+                isPerformingAction,
+                movementSpeedMultiplier,
+                lookSensitivityMultiplier);
         }
     }
 
     [ClientRpc]
-    public void PlayAttackActionAnimationForAllClientsClientRpc(ulong clientID, string animationID, bool applyRootMotion)
+    public void PlayAttackActionAnimationForAllClientsClientRpc(
+        ulong clientID,
+        string animationID,
+        bool applyRootMotion,
+        int attackTypeInt,
+        bool canRotate,
+        bool canMove,
+        bool isPerformingAction,
+        float movementSpeedMultiplier,
+        float lookSensitivityMultiplier)
     {
         if (clientID != NetworkManager.Singleton.LocalClientId)
         {
-            PerformAttackActionAnimationFromServer(animationID, applyRootMotion);
+            PerformAttackActionAnimationFromServer(
+                animationID,
+                applyRootMotion,
+                attackTypeInt,
+                canRotate,
+                canMove,
+                isPerformingAction,
+                movementSpeedMultiplier,
+                lookSensitivityMultiplier);
         }
     }
 
-    private void PerformAttackActionAnimationFromServer(string animationID, bool applyRootMotion)
+    private void PerformAttackActionAnimationFromServer(
+        string animationID,
+        bool applyRootMotion,
+        int attackTypeInt,
+        bool canRotate,
+        bool canMove,
+        bool isPerformingAction,
+        float movementSpeedMultiplier,
+        float lookSensitivityMultiplier)
     {
+        character.characterCombatManager.currentAttackType = (AttackType)attackTypeInt;
         character.animator.applyRootMotion = applyRootMotion;
         character.animator.CrossFade(animationID, 0.2f);
+        character.isPerformingAction = isPerformingAction;
+        character.canRotate = canRotate;
+        character.canMove = canMove;
+        character.movementSpeedMultiplier = movementSpeedMultiplier;
+        character.lookSensitivityMultiplier = lookSensitivityMultiplier;
     }
 
     // Damage 

@@ -17,6 +17,8 @@ public class ResetActionFlags : StateMachineBehaviour
         character.animator.applyRootMotion = false;
         character.canMove = true;
         character.canRotate = true;
+        character.movementSpeedMultiplier = 1f;
+        character.lookSensitivityMultiplier = 1f;
     }
 
     // OnStateUpdate is called on each Update frame between OnStateEnter and OnStateExit callbacks

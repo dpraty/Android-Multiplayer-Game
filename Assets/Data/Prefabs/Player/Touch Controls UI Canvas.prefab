@@ -749,9 +749,8 @@ MonoBehaviour:
   lightAttackInput: 0
   dodgeInput: 0
   switchMeleeWeaponInput: 0
-  lockOnInput: 0
+  touchLookPixelsToDegrees: 0.12
   movementJoystick: {fileID: 1964446787162161456}
   lightAttackButton: {fileID: 6429407362308176184}
   dodgeButton: {fileID: 7938711955212260484}
   switchMeleeWeaponButton: {fileID: 6545291033793364795}
-  lockOnButton: {fileID: 723157033425054354}

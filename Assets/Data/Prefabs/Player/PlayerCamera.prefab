@@ -86,7 +86,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 51ad1f640de330a4aa59322d8b70fb11, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  vCam: {fileID: 0}
+  vCam: {fileID: 1627824344014581243}
+  outputCamera: {fileID: 5714421761990798853}
+  lensFieldOfView: 72
 --- !u!1 &7793583825476747190
 GameObject:
   m_ObjectHideFlags: 0

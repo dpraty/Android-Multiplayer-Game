@@ -2324,8 +2324,8 @@ MonoBehaviour:
     m_InternalValue: 0
   animatorMoveAmountValue:
     m_InternalValue: 0
-  isLockedOn:
-    m_InternalValue: 0
+  networkLookPitch:
+    m_InternalValue: 0.5
   currentStamina:
     m_InternalValue: 0
   maxStamina:
@@ -2443,7 +2443,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 27cd20c015fe2674188a0e5cea16dd6f, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  currentTarget: {fileID: 0}
   currentAttackType: 0
   lockOnTransform: {fileID: 5648049410329963383}
   currentWeaponBeingUsed: {fileID: 0}

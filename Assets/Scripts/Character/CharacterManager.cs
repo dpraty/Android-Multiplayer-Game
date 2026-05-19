@@ -22,6 +22,10 @@ public class CharacterManager : NetworkBehaviour
     public bool canRotate = true;
     public bool canMove = true;
 
+    [Header("First person modifiers")]
+    [Range(0f, 2f)] public float movementSpeedMultiplier = 1f;
+    [Range(0f, 2f)] public float lookSensitivityMultiplier = 1f;
+
     protected virtual void Awake()
     {
         DontDestroyOnLoad(this);
